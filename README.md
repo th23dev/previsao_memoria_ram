@@ -23,7 +23,8 @@ As quatro séries Keepa da planilha têm 27 meses consecutivos, de agosto de 202
 a outubro de 2026. Elas representam os menores preços por gigabyte registrados
 em cada série. Os registros da McCallum podem ser consultados em **Carregar dados**.
 
-Para atualizar a base, importe um Excel com a aba `DRAM_2020_2026` ou um CSV UTF-8
+Para atualizar a base, importe um Excel com a aba `DRAM_2011_2026` ou
+`DRAM_2020_2026`, ou um CSV UTF-8
 com as colunas `date`, `series`, `metric`, `value` e `unit`. Use datas ISO
 ou DD/MM/AAAA, preços positivos, métrica `usd_per_gb` e unidade `USD/GB`.
 Os nomes aceitos em `series` são `DDR3 (Keepa)`, `DDR4 (Keepa)`, `DDR5 (Keepa)`

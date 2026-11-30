@@ -33,7 +33,13 @@ UNIDADE = "US$/GB"
 
 def carregar_dados(arquivo):
     if Path(arquivo.name).suffix.lower() == ".xlsx":
-        dados = pd.read_excel(arquivo, sheet_name="DRAM_2020_2026")
+        with pd.ExcelFile(arquivo) as planilha:
+            for aba in ("DRAM_2011_2026", "DRAM_2020_2026"):
+                if aba in planilha.sheet_names:
+                    dados = planilha.parse(aba)
+                    break
+            else:
+                raise ValueError("O Excel precisa ter uma aba DRAM_2011_2026 ou DRAM_2020_2026.")
     else:
         dados = pd.read_csv(arquivo, sep=None, engine="python", encoding="utf-8-sig")
 
@@ -263,7 +269,7 @@ with st.container(key="painel"):
         st.title(pagina)
         with st.container(key="cartao-arquivo"):
             st.subheader("Importar histórico")
-            st.write("Envie um Excel com a aba DRAM_2020_2026 ou um CSV com as colunas date, series, metric, value e unit.")
+            st.write("Envie um Excel com a aba DRAM_2011_2026 ou DRAM_2020_2026, ou um CSV com as colunas date, series, metric, value e unit.")
             versao_upload = st.session_state["versao_upload"]
             arquivo = st.file_uploader("Selecione um arquivo", type=["xlsx", "csv"], key=f"upload-{versao_upload}",)
             importar = st.button("Importar arquivo", disabled=arquivo is None)
