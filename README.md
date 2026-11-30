@@ -38,18 +38,24 @@ a diferença em US$/GB em relação ao menor preço observado naquele mês.
 
 ## Avaliação e previsão
 
-Em **Avaliação do modelo**, o painel avalia a regressão linear nos últimos 12 meses
-da série selecionada. O modelo usa o logaritmo dos preços dos seis meses anteriores.
-MAE e RMSE são apresentados em US$/GB. A avaliação usa preços observados para
-prever um mês de cada vez.
+Em **Avaliação do modelo**, o painel avalia os últimos 12 meses da série selecionada.
+Na DDR5, o modelo parte do último preço observado e usa um quarto da mediana
+das variações logarítmicas dos últimos 12 preços como tendência para o
+primeiro mês. Nos meses seguintes, divide essa tendência pelo número de meses
+à frente. Nas outras séries, um modelo autorregressivo estima a relação entre
+meses consecutivos com os oito preços anteriores. MAE e RMSE são apresentados
+em US$/GB.
 
 Em **Previsões futuras**, escolha de 1 a 36 meses e clique em **Gerar previsão**.
-A regressão é treinada com todo o histórico da série. A primeira previsão começa
-no mês seguinte ao último registro, novembro de 2026 na planilha fornecida. As projeções
-são recursivas e podem acumular erros ao longo do horizonte. A tabela pode ser
-baixada em CSV com a identificação da série.
+A projeção começa no mês seguinte ao último registro, novembro de 2026 na planilha
+fornecida. O gráfico mostra a estimativa central. A tabela inclui os limites
+de uma faixa preditiva nominal de 80%, com a hipótese de erros independentes
+e normais na escala logarítmica. A dispersão vem das variações mensais na DDR5
+e dos resíduos do ajuste nas outras séries. A faixa não inclui a incerteza nos
+parâmetros estimados. O CSV inclui a série e os dois limites.
 
 
-Em **Quando comprar?**, o painel compara o menor preço previsto no horizonte
-selecionado com o último registro e mostra a mínima dos últimos 12 meses.
-Quando há economia projetada, a seção informa o mês e o preço-alvo em US$/GB.
+Em **Quando comprar?**, o painel destaca o mês com a menor estimativa central
+no horizonte selecionado e compara esse valor com o último preço observado.
+O gráfico também marca esse mês. Em caso de empate, o painel indica o primeiro
+mês com esse valor.

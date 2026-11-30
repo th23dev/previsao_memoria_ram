@@ -5,7 +5,6 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
-from sklearn.linear_model import LinearRegression
 from sklearn.metrics import mean_absolute_error, mean_squared_error
 
 
@@ -24,8 +23,12 @@ PAGINAS = (
     "Avaliação do modelo",
     "Previsões futuras",
 )
-JANELA = 6
 MESES_TESTE = 12
+MESES_MODELO = 8
+MESES_TENDENCIA_DDR5 = 12
+PESO_TENDENCIA_DDR5 = 0.25
+LIMITE_PERSISTENCIA = 0.85
+QUANTIL_90_NORMAL = 1.2815515655
 UNIDADE = "US$/GB"
 
 
@@ -69,41 +72,73 @@ def validar_serie(df):
         raise ValueError("A previsão exige meses consecutivos.")
 
 
-def preparar_dados(df):
+def projetar_autorregressao(precos, meses):
+    log_precos = np.log(precos[-MESES_MODELO:])
+    anteriores, seguintes = log_precos[:-1], log_precos[1:]
+    desvios = anteriores - anteriores.mean()
+    variacao = desvios @ desvios
+    persistencia = (desvios @ (seguintes - seguintes.mean())) / variacao if variacao > 0 else 0.0
+    persistencia = np.clip(persistencia, -LIMITE_PERSISTENCIA, LIMITE_PERSISTENCIA)
+    intercepto = seguintes.mean() - persistencia * anteriores.mean()
+    residuos = seguintes - (intercepto + persistencia * anteriores)
+    horizonte = np.arange(meses)
+    central = (
+        persistencia ** (horizonte + 1) * log_precos[-1]
+        + intercepto * np.cumsum(persistencia ** horizonte)
+    )
+    margem = QUANTIL_90_NORMAL * residuos.std(ddof=2) * np.sqrt(
+        np.cumsum(persistencia ** (2 * horizonte))
+    )
+    return central, margem
+
+
+def projetar_tendencia_ddr5(precos, meses):
+    log_precos = np.log(precos[-MESES_TENDENCIA_DDR5:])
+    variacoes = np.diff(log_precos)
+    tendencia = PESO_TENDENCIA_DDR5 * np.median(variacoes)
+    horizonte = np.arange(1, meses + 1)
+    # A variação mensal esperada diminui como 1/h, sem convergir a um preço fixo.
+    central = log_precos[-1] + tendencia * np.cumsum(1 / horizonte)
+    margem = QUANTIL_90_NORMAL * variacoes.std(ddof=1) * np.sqrt(horizonte)
+    return central, margem
+
+
+def projetar_precos(precos, meses, serie=None):
+    if serie == "DDR5 (Keepa)":
+        central, margem = projetar_tendencia_ddr5(precos, meses)
+    else:
+        central, margem = projetar_autorregressao(precos, meses)
+    with np.errstate(over="ignore", under="ignore"):
+        previsoes = np.exp([central, central - margem, central + margem])
+    if not (np.isfinite(previsoes) & (previsoes > 0)).all():
+        raise ValueError("A projeção ficou fora da faixa numérica.")
+    return previsoes
+
+
+def avaliar_modelo(df, serie=None):
     validar_serie(df)
-    log_precos = np.log(df["Preco"].to_numpy())
-    janelas = np.lib.stride_tricks.sliding_window_view(log_precos, JANELA + 1)
-    return janelas[:, :-1], janelas[:, -1]
-
-
-def avaliar_modelo(df):
-    X, y = preparar_dados(df)
-    modelo = LinearRegression().fit(X[:-MESES_TESTE], y[:-MESES_TESTE])
-    observado = df["Preco"].tail(MESES_TESTE).to_numpy()
-    previsto = np.exp(modelo.predict(X[-MESES_TESTE:]))
+    precos = df["Preco"].to_numpy()
+    observado = precos[-MESES_TESTE:]
+    previsto = [
+        projetar_precos(precos[:fim], 1, serie)[0, 0]
+        for fim in range(len(precos) - MESES_TESTE, len(precos))
+    ]
     return df.tail(MESES_TESTE).assign(Previsto=previsto), (
         mean_absolute_error(observado, previsto),
         np.sqrt(mean_squared_error(observado, previsto)),
     )
 
 
-def prever_precos(df, meses):
-    X, y = preparar_dados(df)
-    modelo = LinearRegression().fit(X, y)
-    janela = np.log(df["Preco"].tail(JANELA).to_numpy())
-    previsoes = []
-    for _ in range(meses):
-        previsto = modelo.predict(janela.reshape(1, -1))[0]
-        previsoes.append(previsto)
-        janela = np.append(janela[1:], previsto)
-
-    with np.errstate(over="ignore", under="ignore"):
-        precos = np.exp(previsoes)
-    if not (np.isfinite(precos) & (precos > 0)).all():
-        raise ValueError("A projeção ficou fora da faixa numérica. Reduza o horizonte.")
-
+def prever_precos(df, meses, serie=None):
+    validar_serie(df)
+    central, inferior, superior = projetar_precos(df["Preco"].to_numpy(), meses, serie)
     datas = pd.date_range(df["Mes"].iloc[-1] + pd.offsets.MonthBegin(), periods=meses, freq="MS")
-    return pd.DataFrame({"Mes": datas, "Preco_Previsto_USD_por_GB": precos})
+    return pd.DataFrame({
+        "Mes": datas,
+        "Preco_Previsto_USD_por_GB": central,
+        "Limite_Inferior_USD_por_GB": inferior,
+        "Limite_Superior_USD_por_GB": superior,
+    })
 
 
 def moeda(valor):
@@ -182,7 +217,6 @@ def comparar_geracoes(dados):
         st.info("O período selecionado está sem preços registrados.")
         return
 
-    st.caption("Preços mensais da Keepa. Quando há mais de um registro para a mesma geração no mês, o gráfico usa o menor preço.")
     fig = go.Figure()
     for geracao in GERACOES:
         if geracao in mensal and mensal[geracao].notna().any():
@@ -198,8 +232,6 @@ def comparar_geracoes(dados):
     if faltantes:
         st.caption(f"Sem preço registrado neste mês para {', '.join(faltantes)}.")
 
-    melhores = ", ".join(SERIES[nome] for nome in precos.index[precos.eq(menor_preco)])
-    st.write(f"Menor preço no mês: {melhores} ({moeda(menor_preco)}).")
     resumo = pd.DataFrame({
         "Geração": [SERIES[nome] for nome in precos.index],
         "Preço (US$/GB)": precos.to_numpy(),
@@ -217,43 +249,42 @@ def comparar_geracoes(dados):
 def mostrar_momento_de_compra(historico, melhor):
     ultimo = historico.iloc[-1]
     preco_observado = ultimo["Preco"]
-    preco_alvo = melhor["Preco_Previsto_USD_por_GB"]
-    mes_alvo = melhor["Mes"]
-    economia = 100 * (1 - preco_alvo / preco_observado)
-    percentual = f"{economia:.1f}%".replace(".", ",")
-
+    preco_previsto = melhor["Preco_Previsto_USD_por_GB"]
+    mes_previsto = melhor["Mes"]
+    economia = 100 * (1 - preco_previsto / preco_observado)
+    percentual = f"{abs(economia):.1f}%".replace(".", ",")
     if round(economia, 1) > 0:
-        titulo = f"Melhor mês previsto para comprar: {mes_alvo:%m/%Y}"
-        detalhe = f"{percentual} abaixo do último preço registrado"
+        detalhe = f"{percentual} abaixo do último preço observado"
         destaque = "compra-economia"
+    elif round(economia, 1) < 0:
+        detalhe = f"{percentual} acima do último preço observado"
+        destaque = ""
     else:
-        titulo = "Pouca ou nenhuma economia ao esperar"
-        detalhe = f"Use {moeda(preco_observado)} como referência para comparar ofertas"
+        detalhe = "Próximo ao último preço observado"
         destaque = ""
 
     st.subheader("Quando comprar?")
     st.html(f"""
         <div class="compra {destaque}">
             <div class="compra-resumo">
-                <strong>{titulo}</strong>
+                <strong>Menor preço previsto em {mes_previsto:%m/%Y}</strong>
                 <p>{detalhe}</p>
             </div>
             <dl class="compra-alvo">
-                <dt>Menor preço previsto</dt>
-                <dd>{moeda(preco_alvo)}</dd>
+                <dt>Estimativa central</dt>
+                <dd>{moeda(preco_previsto)}</dd>
             </dl>
         </div>
     """)
     mostrar_indicadores([
         (f"Último registro ({ultimo['Mes']:%m/%Y})", moeda(preco_observado)),
-        (f"Menor preço previsto ({mes_alvo:%m/%Y})", moeda(preco_alvo)),
         ("Menor preço nos últimos 12 meses", moeda(historico["Preco"].tail(12).min())),
     ])
 
 
 def limpar_dados():
     st.session_state["dados"] = None
-    st.session_state["previsoes"] = None
+    st.session_state["previsoes_por_serie"] = None
     st.session_state["pagina"] = "Carregar dados"
     st.session_state["versao_upload"] += 1
 
@@ -298,7 +329,7 @@ with st.container(key="painel"):
         if importar:
             try:
                 st.session_state["dados"] = carregar_dados(arquivo)
-                st.session_state["previsoes"] = None
+                st.session_state["previsoes_por_serie"] = None
                 st.rerun()
             except (OSError, ValueError, TypeError, BadZipFile) as erro:
                 st.error(f"Erro ao importar o histórico. {erro}")
@@ -321,7 +352,6 @@ with st.container(key="painel"):
 
     df = dados.loc[dados["series"].eq(serie), ["Mes", "Preco"]]
     ultimo_mes = df["Mes"].iloc[-1]
-    st.caption(f"{SERIES[serie]} (Keepa), de {df['Mes'].iloc[0]:%m/%Y} a {ultimo_mes:%m/%Y}")
 
     if pagina in {"Visão geral", "Histórico de preços"}:
         mostrar_indicadores([
@@ -352,12 +382,13 @@ with st.container(key="painel"):
         st.stop()
 
     if pagina == "Avaliação do modelo":
-        st.subheader("Regressão linear")
-        st.write("O modelo usa o logaritmo dos preços dos seis meses anteriores para estimar o preço do mês seguinte.")
-        st.caption("A avaliação reserva os últimos 12 meses. Cada estimativa usa os seis preços observados anteriores.")
-        if st.button("Treinar e avaliar", key="avaliar"):
+        if serie == "DDR5 (Keepa)":
+            st.subheader("Previsão pela tendência recente")
+        else:
+            st.subheader("Previsão autorregressiva")
+        if st.button("Avaliar modelo", key="avaliar"):
             try:
-                comparacao, (mae, rmse) = avaliar_modelo(df)
+                comparacao, (mae, rmse) = avaliar_modelo(df, serie)
             except ValueError as erro:
                 st.error(f"Não foi possível avaliar o modelo. {erro}")
                 st.stop()
@@ -376,39 +407,43 @@ with st.container(key="painel"):
             })
 
     if pagina == "Previsões futuras":
-        st.write(f"Último mês com dados: {ultimo_mes:%m/%Y}.")
         meses = st.number_input("Meses a prever", min_value=1, max_value=36, value=6)
         if st.button("Gerar previsão", key="gerar"):
             try:
-                st.session_state["previsoes"] = (serie, meses, prever_precos(df, meses))
+                st.session_state["previsoes_por_serie"] = (serie, meses, prever_precos(df, meses, serie))
             except ValueError as erro:
                 st.error(str(erro))
                 st.stop()
 
-        previsao = st.session_state.get("previsoes")
+        previsao = st.session_state.get("previsoes_por_serie")
         if previsao is not None and previsao[:2] == (serie, meses):
             resultado = previsao[2]
-            precos_previstos = resultado["Preco_Previsto_USD_por_GB"]
-            melhor = resultado.loc[precos_previstos.idxmin()]
+            melhor = resultado.loc[resultado["Preco_Previsto_USD_por_GB"].idxmin()]
             mostrar_momento_de_compra(df, melhor)
             st.subheader("Histórico e projeção")
             fig = go.Figure()
             historico = df.tail(24)
+            datas_futuras = [ultimo_mes, *resultado["Mes"]]
+            ultimo_preco = df["Preco"].iloc[-1]
             adicionar_precos(fig, historico["Mes"], historico["Preco"], "Histórico")
             adicionar_precos(
-                fig, [ultimo_mes, *resultado["Mes"]],
-                [df["Preco"].iloc[-1], *resultado["Preco_Previsto_USD_por_GB"]],
-                "Previsão", tracejado=True,
+                fig, datas_futuras, [ultimo_preco, *resultado["Preco_Previsto_USD_por_GB"]],
+                "Estimativa central", tracejado=True,
             )
             fig.add_scatter(
                 x=[melhor["Mes"]], y=[melhor["Preco_Previsto_USD_por_GB"]],
                 mode="markers", name="Menor preço previsto",
                 marker=dict(symbol="diamond", size=13, color="#ffc46b", line=dict(color="#353537", width=2)),
-                hovertemplate="%{y:.2f} US$/GB",
+                hovertemplate="%{x|%m/%Y}<br>%{y:.2f} US$/GB",
             )
             fig.update_xaxes(tickformat="%m/%Y")
             mostrar_grafico(fig)
-            tabela_precos(resultado, {"Mes": "Mês", "Preco_Previsto_USD_por_GB": "Previsto (US$/GB)"})
+            tabela_precos(resultado, {
+                "Mes": "Mês",
+                "Preco_Previsto_USD_por_GB": "Estimativa central (US$/GB)",
+                "Limite_Inferior_USD_por_GB": "Limite inferior (US$/GB)",
+                "Limite_Superior_USD_por_GB": "Limite superior (US$/GB)",
+            })
             st.download_button(
                 "Baixar previsões em CSV",
                 data=resultado.assign(Serie=serie).to_csv(index=False, float_format="%.6f"),
