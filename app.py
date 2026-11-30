@@ -18,7 +18,6 @@ GERACOES = ["DDR3 (Keepa)", "DDR4 (Keepa)", "DDR5 (Keepa)"]
 PAGINAS = (
     "Visão geral",
     "Carregar dados",
-    "Histórico de preços",
     "Comparar gerações",
     "Avaliação do modelo",
     "Previsões futuras",
@@ -48,14 +47,9 @@ def carregar_dados(arquivo):
 
     datas = pd.to_datetime(dados["date"], format="ISO8601", errors="coerce")
     faltantes = datas.isna()
-    datas.loc[faltantes] = pd.to_datetime(
-        dados.loc[faltantes, "date"], format="%d/%m/%Y", errors="coerce"
-    )
+    datas.loc[faltantes] = pd.to_datetime(dados.loc[faltantes, "date"], format="%d/%m/%Y", errors="coerce")
     dados["Mes"] = datas.dt.to_period("M").dt.to_timestamp()
-    dados["Preco"] = pd.to_numeric(
-        dados["value"].astype(str).str.strip().str.replace(",", ".", regex=False),
-        errors="coerce",
-    )
+    dados["Preco"] = pd.to_numeric(dados["value"].astype(str).str.strip().str.replace(",", ".", regex=False), errors="coerce",)
     if dados["Mes"].isna().any() or not (np.isfinite(dados["Preco"]) & dados["Preco"].gt(0)).all():
         raise ValueError("Os registros em USD/GB precisam de datas válidas e preços positivos.")
 
@@ -86,9 +80,7 @@ def projetar_autorregressao(precos, meses):
         persistencia ** (horizonte + 1) * log_precos[-1]
         + intercepto * np.cumsum(persistencia ** horizonte)
     )
-    margem = QUANTIL_90_NORMAL * residuos.std(ddof=2) * np.sqrt(
-        np.cumsum(persistencia ** (2 * horizonte))
-    )
+    margem = QUANTIL_90_NORMAL * residuos.std(ddof=2) * np.sqrt(np.cumsum(persistencia ** (2 * horizonte)))
     return central, margem
 
 
@@ -133,12 +125,7 @@ def prever_precos(df, meses, serie=None):
     validar_serie(df)
     central, inferior, superior = projetar_precos(df["Preco"].to_numpy(), meses, serie)
     datas = pd.date_range(df["Mes"].iloc[-1] + pd.offsets.MonthBegin(), periods=meses, freq="MS")
-    return pd.DataFrame({
-        "Mes": datas,
-        "Preco_Previsto_USD_por_GB": central,
-        "Limite_Inferior_USD_por_GB": inferior,
-        "Limite_Superior_USD_por_GB": superior,
-    })
+    return pd.DataFrame({"Mes": datas, "Preco_Previsto_USD_por_GB": central, "Limite_Inferior_USD_por_GB": inferior, "Limite_Superior_USD_por_GB": superior,})
 
 
 def moeda(valor):
@@ -146,24 +133,12 @@ def moeda(valor):
 
 
 def mostrar_indicadores(indicadores):
-    cartoes = "".join(
-        '<div class="indicator">'
-        f'<span class="indicator-label">{rotulo}</span><strong class="indicator-value">{valor}</strong></div>'
-        for rotulo, valor in indicadores
-    )
+    cartoes = "".join('<div class="indicator">' f'<span class="indicator-label">{rotulo}</span><strong class="indicator-value">{valor}</strong></div>' for rotulo, valor in indicadores)
     st.html(f'<div class="indicator-grid">{cartoes}</div>')
 
 
 def mostrar_grafico(fig, altura=400):
-    fig.update_layout(
-        height=altura,
-        paper_bgcolor="#353537",
-        plot_bgcolor="#353537",
-        font=dict(color="#e6e6e8"),
-        colorway=fig.layout.colorway or ["#16ced6", "#e9a7f4"],
-        margin=dict(l=12, r=16, t=52 if fig.layout.title.text else 16, b=12),
-        hoverlabel=dict(bgcolor="#27272c", font_color="#fff"),
-    )
+    fig.update_layout(height=altura, paper_bgcolor="#353537", plot_bgcolor="#353537", font=dict(color="#e6e6e8"), colorway=fig.layout.colorway or ["#16ced6", "#e9a7f4"], margin=dict(l=12, r=16, t=52 if fig.layout.title.text else 16, b=12), hoverlabel=dict(bgcolor="#27272c", font_color="#fff"),)
     fig.update_xaxes(gridcolor="#49494c", zerolinecolor="#66666b")
     fig.update_yaxes(gridcolor="#49494c", zerolinecolor="#66666b")
     st.plotly_chart(fig, width="stretch", theme=None, config={"displaylogo": False})
@@ -174,14 +149,7 @@ def abrir_pagina(destino):
 
 
 def adicionar_precos(fig, datas, precos, nome, tracejado=False):
-    fig.add_scatter(
-        x=datas,
-        y=precos,
-        mode="lines+markers",
-        name=nome,
-        line=dict(dash="dash") if tracejado else None,
-        hovertemplate="%{x|%m/%Y}<br>%{y:.2f} US$/GB",
-    )
+    fig.add_scatter(x=datas, y=precos, mode="lines+markers", name=nome, line=dict(dash="dash") if tracejado else None, hovertemplate="%{x|%m/%Y}<br>%{y:.2f} US$/GB",)
     fig.update_layout(xaxis_title="Mês", yaxis_title=UNIDADE, hovermode="x unified")
 
 
@@ -202,14 +170,9 @@ def comparar_geracoes(dados):
     mensal = mensal.reindex(meses)
     if len(meses) > 1:
         coluna_inicio, coluna_fim = st.columns(2)
-        inicio = coluna_inicio.selectbox(
-            "De", meses.tolist(), format_func=lambda mes: mes.strftime("%m/%Y"),
-        )
+        inicio = coluna_inicio.selectbox("De", meses.tolist(), format_func=lambda mes: mes.strftime("%m/%Y"),)
         meses_finais = meses[meses >= inicio]
-        fim = coluna_fim.selectbox(
-            "Até", meses_finais.tolist(), index=len(meses_finais) - 1,
-            format_func=lambda mes: mes.strftime("%m/%Y"),
-        )
+        fim = coluna_fim.selectbox("Até", meses_finais.tolist(), index=len(meses_finais) - 1, format_func=lambda mes: mes.strftime("%m/%Y"),)
         mensal = mensal.loc[inicio:fim]
 
     com_preco = mensal.dropna(how="all")
@@ -232,18 +195,8 @@ def comparar_geracoes(dados):
     if faltantes:
         st.caption(f"Sem preço registrado neste mês para {', '.join(faltantes)}.")
 
-    resumo = pd.DataFrame({
-        "Geração": [SERIES[nome] for nome in precos.index],
-        "Preço (US$/GB)": precos.to_numpy(),
-        "Diferença para o menor (US$/GB)": (precos - menor_preco).to_numpy(),
-    })
-    st.dataframe(
-        resumo, hide_index=True, width="stretch",
-        column_config={
-            coluna: st.column_config.NumberColumn(format="%.2f")
-            for coluna in resumo.columns[1:]
-        },
-    )
+    resumo = pd.DataFrame({"Geração": [SERIES[nome] for nome in precos.index], "Preço (US$/GB)": precos.to_numpy(), "Diferença para o menor (US$/GB)": (precos - menor_preco).to_numpy(),})
+    st.dataframe(resumo, hide_index=True, width="stretch", column_config={coluna: st.column_config.NumberColumn(format="%.2f") for coluna in resumo.columns[1:]},)
 
 
 def mostrar_momento_de_compra(historico, melhor):
@@ -276,10 +229,7 @@ def mostrar_momento_de_compra(historico, melhor):
             </dl>
         </div>
     """)
-    mostrar_indicadores([
-        (f"Último registro ({ultimo['Mes']:%m/%Y})", moeda(preco_observado)),
-        ("Menor preço nos últimos 12 meses", moeda(historico["Preco"].tail(12).min())),
-    ])
+    mostrar_indicadores([(f"Último registro ({ultimo['Mes']:%m/%Y})", moeda(preco_observado)), ("Menor preço nos últimos 12 meses", moeda(historico["Preco"].tail(12).min())),])
 
 
 def limpar_dados():
@@ -303,11 +253,7 @@ with st.sidebar:
     st.divider()
     with st.container(key="menu-lateral"):
         for destino in PAGINAS:
-            st.button(
-                destino, key=f"nav-{destino}", width="stretch",
-                type="primary" if pagina == destino else "tertiary",
-                on_click=abrir_pagina, args=(destino,),
-            )
+            st.button(destino, key=f"nav-{destino}", width="stretch", type="primary" if pagina == destino else "tertiary", on_click=abrir_pagina, args=(destino,),)
     serie = None
     if opcoes and pagina != "Comparar gerações":
         serie = st.selectbox("Série de preços", opcoes, format_func=SERIES.__getitem__)
@@ -319,9 +265,7 @@ with st.container(key="painel"):
             st.subheader("Importar histórico")
             st.write("Envie um Excel com a aba DRAM_2020_2026 ou um CSV com as colunas date, series, metric, value e unit.")
             versao_upload = st.session_state["versao_upload"]
-            arquivo = st.file_uploader(
-                "Selecione um arquivo", type=["xlsx", "csv"], key=f"upload-{versao_upload}",
-            )
+            arquivo = st.file_uploader("Selecione um arquivo", type=["xlsx", "csv"], key=f"upload-{versao_upload}",)
             importar = st.button("Importar arquivo", disabled=arquivo is None)
             if dados is not None:
                 st.button("Limpar dados", on_click=limpar_dados)
@@ -353,26 +297,22 @@ with st.container(key="painel"):
     df = dados.loc[dados["series"].eq(serie), ["Mes", "Preco"]]
     ultimo_mes = df["Mes"].iloc[-1]
 
-    if pagina in {"Visão geral", "Histórico de preços"}:
-        mostrar_indicadores([
-            (f"Último preço · {ultimo_mes:%m/%Y}", moeda(df["Preco"].iloc[-1])),
-            ("Preço médio", moeda(df["Preco"].mean())),
-            ("Maior preço", moeda(df["Preco"].max())),
-            ("Meses observados", df["Mes"].nunique()),
-        ])
+    if pagina == "Visão geral":
+        mostrar_indicadores([(f"Último preço · {ultimo_mes:%m/%Y}", moeda(df["Preco"].iloc[-1])), ("Preço médio", moeda(df["Preco"].mean())), ("Maior preço", moeda(df["Preco"].max())), ("Meses observados", df["Mes"].nunique()),])
         with st.container(key="evolucao"):
             st.subheader("Evolução dos preços")
             fig = go.Figure()
             adicionar_precos(fig, df["Mes"], df["Preco"], "Preço observado")
             mostrar_grafico(fig)
 
-        with st.container(key="cartao-tabela"):
-            st.subheader("Preços mensais" if pagina == "Histórico de preços" else "Preços recentes")
-            historico = df if pagina == "Histórico de preços" else df.tail(6)
-            tabela_precos(historico.iloc[::-1], {"Mes": "Mês", "Preco": UNIDADE})
+        with st.container(key="cartao-precos-recentes"):
+            st.subheader("Preços recentes")
+            tabela_precos(df.tail(6).iloc[::-1], {"Mes": "Mês", "Preco": UNIDADE})
 
-        if pagina == "Visão geral":
-            st.button("Abrir previsões", on_click=abrir_pagina, args=("Previsões futuras",))
+        with st.container(key="cartao-tabela"):
+            st.subheader("Histórico completo de preços mensais")
+            tabela_precos(df.iloc[::-1], {"Mes": "Mês", "Preco": UNIDADE})
+        st.button("Abrir previsões", on_click=abrir_pagina, args=("Previsões futuras",))
         st.stop()
 
     try:
@@ -392,19 +332,13 @@ with st.container(key="painel"):
             except ValueError as erro:
                 st.error(f"Não foi possível avaliar o modelo. {erro}")
                 st.stop()
-            mostrar_indicadores([
-                ("Erro médio absoluto (MAE)", moeda(mae)),
-                ("Raiz do erro quadrático médio (RMSE)", moeda(rmse)),
-            ])
+            mostrar_indicadores([("Erro médio absoluto (MAE)", moeda(mae)), ("Raiz do erro quadrático médio (RMSE)", moeda(rmse)),])
             fig = go.Figure()
             adicionar_precos(fig, comparacao["Mes"], comparacao["Preco"], "Observado")
             adicionar_precos(fig, comparacao["Mes"], comparacao["Previsto"], "Previsto", tracejado=True)
             mostrar_grafico(fig)
             comparacao["Erro"] = comparacao["Previsto"] - comparacao["Preco"]
-            tabela_precos(comparacao, {
-                "Mes": "Mês", "Preco": "Observado (US$/GB)",
-                "Previsto": "Previsto (US$/GB)", "Erro": "Erro (US$/GB)",
-            })
+            tabela_precos(comparacao, {"Mes": "Mês", "Preco": "Observado (US$/GB)", "Previsto": "Previsto (US$/GB)", "Erro": "Erro (US$/GB)",})
 
     if pagina == "Previsões futuras":
         meses = st.number_input("Meses a prever", min_value=1, max_value=36, value=6)
@@ -426,27 +360,9 @@ with st.container(key="painel"):
             datas_futuras = [ultimo_mes, *resultado["Mes"]]
             ultimo_preco = df["Preco"].iloc[-1]
             adicionar_precos(fig, historico["Mes"], historico["Preco"], "Histórico")
-            adicionar_precos(
-                fig, datas_futuras, [ultimo_preco, *resultado["Preco_Previsto_USD_por_GB"]],
-                "Estimativa central", tracejado=True,
-            )
-            fig.add_scatter(
-                x=[melhor["Mes"]], y=[melhor["Preco_Previsto_USD_por_GB"]],
-                mode="markers", name="Menor preço previsto",
-                marker=dict(symbol="diamond", size=13, color="#ffc46b", line=dict(color="#353537", width=2)),
-                hovertemplate="%{x|%m/%Y}<br>%{y:.2f} US$/GB",
-            )
+            adicionar_precos(fig, datas_futuras, [ultimo_preco, *resultado["Preco_Previsto_USD_por_GB"]], "Estimativa central", tracejado=True,)
+            fig.add_scatter(x=[melhor["Mes"]], y=[melhor["Preco_Previsto_USD_por_GB"]], mode="markers", name="Menor preço previsto", marker=dict(symbol="diamond", size=13, color="#ffc46b", line=dict(color="#353537", width=2)), hovertemplate="%{x|%m/%Y}<br>%{y:.2f} US$/GB",)
             fig.update_xaxes(tickformat="%m/%Y")
             mostrar_grafico(fig)
-            tabela_precos(resultado, {
-                "Mes": "Mês",
-                "Preco_Previsto_USD_por_GB": "Estimativa central (US$/GB)",
-                "Limite_Inferior_USD_por_GB": "Limite inferior (US$/GB)",
-                "Limite_Superior_USD_por_GB": "Limite superior (US$/GB)",
-            })
-            st.download_button(
-                "Baixar previsões em CSV",
-                data=resultado.assign(Serie=serie).to_csv(index=False, float_format="%.6f"),
-                file_name="previsao_preco_ram.csv",
-                mime="text/csv",
-            )
+            tabela_precos(resultado, {"Mes": "Mês", "Preco_Previsto_USD_por_GB": "Estimativa central (US$/GB)", "Limite_Inferior_USD_por_GB": "Limite inferior (US$/GB)", "Limite_Superior_USD_por_GB": "Limite superior (US$/GB)",})
+            st.download_button("Baixar previsões em CSV", data=resultado.assign(Serie=serie).to_csv(index=False, float_format="%.6f"), file_name="previsao_preco_ram.csv", mime="text/csv",)
