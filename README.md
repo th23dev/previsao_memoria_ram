@@ -39,20 +39,25 @@ a diferença em US$/GB em relação ao menor preço observado naquele mês.
 
 ## Avaliação e previsão
 
-Em **Avaliação do modelo**, o painel avalia os últimos 12 meses da série selecionada.
+Em **Avaliação do modelo**, o painel usa os primeiros 80% dos meses para
+treino inicial, arredondando para baixo, e reserva os meses finais para
+teste. O modelo prevê um mês por vez e incorpora cada preço observado
+somente após prever aquele mês.
 Na DDR5, o modelo parte do último preço observado e usa um quarto da mediana
 das variações logarítmicas dos últimos 12 preços como tendência para o
 primeiro mês. Nos meses seguintes, divide essa tendência pelo número de meses
 à frente. Nas outras séries, um modelo autorregressivo estima a relação entre
-meses consecutivos com os oito preços anteriores. MAE e RMSE são apresentados
-em US$/GB.
+meses consecutivos com os oito preços anteriores. A previsão combina esse
+modelo base com um nível de referência calculado pela média das janelas de
+3, 6 e 8 meses. Os pesos favorecem a estimativa com menor erro absoluto em
+previsões simuladas dentro do treino. MAE e RMSE são apresentados em US$/GB.
 
 Em **Previsões futuras**, escolha de 1 a 36 meses e clique em **Gerar previsão**.
 A projeção começa no mês seguinte ao último registro, novembro de 2026 na planilha
 fornecida. O gráfico mostra a estimativa central. A tabela inclui os limites
 de uma faixa preditiva nominal de 80%, com a hipótese de erros independentes
-e normais na escala logarítmica. A dispersão vem das variações mensais na DDR5
-e dos resíduos do ajuste nas outras séries. A faixa não inclui a incerteza nos
+e normais na escala logarítmica. A largura da faixa usa a dispersão do modelo
+base e é aplicada em torno da previsão combinada. A faixa não inclui a incerteza nos
 parâmetros estimados. O CSV inclui a série e os dois limites.
 
 

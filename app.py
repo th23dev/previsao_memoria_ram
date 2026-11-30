@@ -22,12 +22,13 @@ PAGINAS = (
     "Avaliação do modelo",
     "Previsões futuras",
 )
-MESES_TESTE = 12
+PROPORCAO_TREINO = 0.8
 MESES_MODELO = 8
 MESES_TENDENCIA_DDR5 = 12
 PESO_TENDENCIA_DDR5 = 0.25
 LIMITE_PERSISTENCIA = 0.85
 QUANTIL_90_NORMAL = 1.2815515655
+JANELAS_MEDIA_RECENTE = (3, 6, 8)
 UNIDADE = "US$/GB"
 
 
@@ -101,12 +102,36 @@ def projetar_tendencia_ddr5(precos, meses):
     return central, margem
 
 
-def projetar_precos(precos, meses, serie=None):
+def projetar_modelo_base(precos, meses, serie):
     if serie == "DDR5 (Keepa)":
-        central, margem = projetar_tendencia_ddr5(precos, meses)
-    else:
-        central, margem = projetar_autorregressao(precos, meses)
+        return projetar_tendencia_ddr5(precos, meses)
+    return projetar_autorregressao(precos, meses)
+
+
+def estimar_nivel_recente(precos):
+    return np.mean([precos[-janela:].mean() for janela in JANELAS_MEDIA_RECENTE])
+
+
+def projetar_precos(precos, meses, serie=None):
+    central, margem = projetar_modelo_base(precos, meses, serie)
+    inicio_validacao = max(MESES_TENDENCIA_DDR5, len(precos) - 12)
+    escala = precos.max()
+    log_escala = np.log(escala)
+    erro_base = erro_nivel = 0.0
     with np.errstate(over="ignore", under="ignore"):
+        for corte in range(inicio_validacao, len(precos)):
+            treino = precos[:corte]
+            observado = precos[corte:corte + min(meses, 6)] / escala
+            base, _ = projetar_modelo_base(treino, len(observado), serie)
+            erro_base += np.abs(np.exp(base - log_escala) - observado).sum()
+            erro_nivel += np.abs(estimar_nivel_recente(treino / escala) - observado).sum()
+
+        soma_erros = erro_base + erro_nivel
+        if np.isfinite(soma_erros) and soma_erros > 0:
+            peso_nivel = erro_base / soma_erros
+            nivel = estimar_nivel_recente(precos / escala)
+            combinado = (1 - peso_nivel) * np.exp(central - log_escala) + peso_nivel * nivel
+            central = np.log(combinado) + log_escala
         previsoes = np.exp([central, central - margem, central + margem])
     if not (np.isfinite(previsoes) & (previsoes > 0)).all():
         raise ValueError("A projeção ficou fora da faixa numérica.")
@@ -115,13 +140,15 @@ def projetar_precos(precos, meses, serie=None):
 
 def avaliar_modelo(df, serie=None):
     validar_serie(df)
+    corte = int(len(df) * PROPORCAO_TREINO)
+    teste = df.iloc[corte:]
+    observado = teste["Preco"].to_numpy()
     precos = df["Preco"].to_numpy()
-    observado = precos[-MESES_TESTE:]
-    previsto = [
+    previsto = np.array([
         projetar_precos(precos[:fim], 1, serie)[0, 0]
-        for fim in range(len(precos) - MESES_TESTE, len(precos))
-    ]
-    return df.tail(MESES_TESTE).assign(Previsto=previsto), (
+        for fim in range(corte, len(df))
+    ])
+    return teste.assign(Previsto=previsto), (
         mean_absolute_error(observado, previsto),
         np.sqrt(mean_squared_error(observado, previsto)),
     )
@@ -328,16 +355,14 @@ with st.container(key="painel"):
         st.stop()
 
     if pagina == "Avaliação do modelo":
-        if serie == "DDR5 (Keepa)":
-            st.subheader("Previsão pela tendência recente")
-        else:
-            st.subheader("Previsão autorregressiva")
+        st.subheader("Previsão combinada")
         if st.button("Avaliar modelo", key="avaliar"):
             try:
                 comparacao, (mae, rmse) = avaliar_modelo(df, serie)
             except ValueError as erro:
                 st.error(f"Não foi possível avaliar o modelo. {erro}")
                 st.stop()
+            st.caption(f"Divisão cronológica 80/20 · {len(df) - len(comparacao)} meses de treino inicial e {len(comparacao)} de teste.")
             mostrar_indicadores([("Erro médio absoluto (MAE)", moeda(mae)), ("Raiz do erro quadrático médio (RMSE)", moeda(rmse)),])
             fig = go.Figure()
             adicionar_precos(fig, comparacao["Mes"], comparacao["Preco"], "Observado")
